@@ -1,0 +1,36 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "WebFetch(domain:api.github.com)",
+      "Bash(curl -s https://raw.githubusercontent.com/saidsurucu/mevzuat-mcp/main/README.md)",
+      "Bash(curl -s https://raw.githubusercontent.com/saidsurucu/mevzuat-mcp/main/pyproject.toml)",
+      "Bash(curl -s https://api.github.com/repos/saidsurucu/mevzuat-mcp)",
+      "Bash(curl -s https://raw.githubusercontent.com/saidsurucu/mevzuat-mcp/main/mevzuat_client.py)",
+      "Bash(curl -s https://raw.githubusercontent.com/saidsurucu/mevzuat-mcp/main/bedesten_client.py)",
+      "Bash(curl -s https://raw.githubusercontent.com/saidsurucu/mevzuat-mcp/main/mevzuat_models.py)",
+      "Bash(curl -s https://raw.githubusercontent.com/saidsurucu/mevzuat-mcp/main/bedesten_models.py)",
+      "Bash(.venv/bin/pip list *)",
+      "Bash(venv/bin/pip list *)",
+      "Bash(.venv/bin/pip install *)",
+      "Bash(.venv/bin/python -m pipeline.run --count-only)",
+      "Bash(python3 -c 'import json,sys; d=json.load\\(open\\('\\\\''__TRACKED_VAR__'\\\\''\\)\\); print\\(d.get\\('\\\\''document_type'\\\\'','\\\\'''\\\\''\\), d.get\\('\\\\''mevzuat_tur'\\\\'','\\\\'''\\\\''\\)\\)')",
+      "Bash(mkdir -p laws regulations presidential_decrees constitution)",
+      "Bash(python3 -c ' *)",
+      "Bash(python3 -c \"import json; d=json.load\\(open\\('/Users/samueloyewoade/StudioProjects/AvukatBey/extracted_legal_articles_final.json'\\)\\); print\\([\\(i, x['language']\\) for i,x in enumerate\\(d\\)]\\)\")",
+      "Bash(mv constitution/*.json laws/)",
+      "Bash(python embed_and_store.py)",
+      "Bash(python3 embed_and_store.py)",
+      "Bash(pip3 install *)",
+      "Bash(/Users/samueloyewoade/StudioProjects/AvukatBey/.venv/bin/python3 /Users/samueloyewoade/StudioProjects/AvukatBey/embed_and_store.py)",
+      "Read(//Users/samueloyewoade/StudioProjects/**)",
+      "Bash(git -C /Users/samueloyewoade/StudioProjects/AvukatBey log --oneline)",
+      "Bash(git remote *)",
+      "Bash(git init *)"
+    ],
+    "additionalDirectories": [
+      "/Users/samueloyewoade/StudioProjects/AvukatBey/pipeline",
+      "/Users/samueloyewoade/.git"
+    ]
+  }
+}

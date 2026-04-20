@@ -1,0 +1,24 @@
+# Virtual environment
+.venv/
+
+# Pipeline outputs (large, derived from source — do not commit)
+raw_store/
+parsed/
+chunks/
+pipeline_state/
+pipeline.log
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+
+# ChromaDB
+constitution_db/
+
+# Extracted data
+extracted_legal_articles_final.json
+
+# Text files
+*.txt

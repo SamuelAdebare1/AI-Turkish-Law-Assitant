@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from typing import Optional
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+
+import rag
+from config import COLLECTION_NAME, GPT4ALL_MODEL, TOP_K_RESULTS
+
+
+# ---------------------------------------------------------------------------
+# Pydantic request models
+# ---------------------------------------------------------------------------
+
+class AskRequest(BaseModel):
+    question: str
+    top_k: int = TOP_K_RESULTS
+
+
+class SearchRequest(BaseModel):
+    query: str
+    top_k: int = 5
+    doc_type: Optional[str] = None  # e.g. "CONSTITUTION", "LAW", "REGULATION"
+
+
+# ---------------------------------------------------------------------------
+# Lifespan (startup check)
+# ---------------------------------------------------------------------------
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Check ChromaDB on startup and warn if it is empty."""
+    try:
+        collection = rag.get_collection()
+        count = collection.count()
+        if count == 0:
+            print(
+                "WARNING: ChromaDB is empty. Run: python embed_and_store.py first"
+            )
+        else:
+            print(f"Ready. {count} constitutional articles loaded.")
+    except Exception:
+        print(
+            "WARNING: ChromaDB is empty. Run: python embed_and_store.py first"
+        )
+    yield
+
+
+# ---------------------------------------------------------------------------
+# Application
+# ---------------------------------------------------------------------------
+
+app = FastAPI(
+    title="AvukatBey — Turkish Constitutional Law API",
+    description=(
+        "A Retrieval-Augmented Generation API grounded in the Turkish Constitution. "
+        "Supports questions in both Turkish and English."
+    ),
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+
+@app.get("/")
+def root():
+    """Return API metadata and a list of available endpoints."""
+    return {
+        "api": "AvukatBey — Turkish Constitutional Law API",
+        "version": "1.0.0",
+        "endpoints": [
+            "POST /ask",
+            "GET  /article/{number}",
+            "POST /search",
+            "GET  /health",
+            "GET  /docs",
+        ],
+        "interactive_docs": "/docs",
+    }
+
+
+@app.get("/health")
+def health():
+    """Return server status, model name, collection name, and document count."""
+    try:
+        collection = rag.get_collection()
+        count = collection.count()
+        status = "ok"
+    except Exception as exc:
+        return {
+            "status": "degraded",
+            "model": GPT4ALL_MODEL,
+            "collection": COLLECTION_NAME,
+            "document_count": 0,
+            "error": str(exc),
+        }
+
+    return {
+        "status": status,
+        "model": GPT4ALL_MODEL,
+        "collection": COLLECTION_NAME,
+        "document_count": count,
+    }
+
+
+@app.post("/ask")
+def ask_question(request: AskRequest):
+    """
+    Ask a legal question grounded in the Turkish Constitution.
+
+    The question can be in Turkish or English. The API auto-detects the
+    language, retrieves the most relevant constitutional articles, and
+    generates a grounded answer via GPT4All.
+    """
+    try:
+        result = rag.ask(question=request.question, top_k=request.top_k)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    return result
+
+
+@app.get("/article/{number}")
+def get_article(number: str):
+    """
+    Retrieve a constitution article by its number.
+
+    - **number**: Article number as a string (e.g. "26", "0" for preamble).
+
+    Tries article types in order: main → preamble → provisional.
+    Returns HTTP 404 if no matching article is found.
+    """
+    try:
+        collection = rag.get_collection()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+    for article_type in ["main", "preamble", "provisional"]:
+        chunk_id = f"constitution_{article_type}_{number}"
+        try:
+            result = collection.get(ids=[chunk_id], include=["documents", "metadatas"])
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"ChromaDB error: {exc}")
+
+        documents = result.get("documents", [])
+        metadatas = result.get("metadatas", [])
+
+        if documents and documents[0]:
+            content = documents[0].replace("\u0000", "").replace("\x00", "").strip()
+            meta = metadatas[0] if metadatas else {}
+            return {
+                "article_number": meta.get("article_number", number),
+                "article_type": meta.get("article_type", article_type),
+                "title": meta.get("title", ""),
+                "content": content,
+            }
+
+    raise HTTPException(status_code=404, detail=f"Article {number} not found.")
+
+
+@app.post("/search")
+def search_articles(request: SearchRequest):
+    """
+    Search for relevant legal articles without calling the LLM.
+
+    - **query**: The search query (Turkish or English).
+    - **top_k**: Number of results to return (default: 5).
+    - **doc_type**: Optional filter — "CONSTITUTION", "LAW", "REGULATION", "PRESIDENTIAL_DECREES".
+    """
+    try:
+        results = rag.retrieve_articles(
+            question=request.query,
+            top_k=request.top_k,
+            doc_type=request.doc_type,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    return results
