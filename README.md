@@ -6,14 +6,14 @@ A Retrieval-Augmented Generation (RAG) system for Turkish law. Ask questions in 
 
 ## Stack
 
-| Layer | Technology |
-|---|---|
-| Embeddings | `paraphrase-multilingual-MiniLM-L12-v2` (sentence-transformers) |
-| Vector store | ChromaDB (persistent, local) |
-| LLM | GPT4All — `DeepSeek-R1-Distill-Qwen-14B-Q4_0.gguf` |
-| API | FastAPI |
-| UI | Streamlit |
-| Data pipeline | Async crawler → Bedesten API |
+| Layer         | Technology                                                      |
+| ------------- | --------------------------------------------------------------- |
+| Embeddings    | `paraphrase-multilingual-MiniLM-L12-v2` (sentence-transformers) |
+| Vector store  | ChromaDB (persistent, local)                                    |
+| LLM           | GPT4All — `Meta-Llama-3.1-8B-Instruct-128k-Q4_0.gguf`           |
+| API           | FastAPI                                                         |
+| UI            | React 18 + Vite                                                 |
+| Data pipeline | Async crawler → Bedesten API                                    |
 
 ---
 
@@ -25,7 +25,15 @@ AvukatBey/
 ├── embed_and_store.py         # One-time indexing: parse → embed → ChromaDB
 ├── rag.py                     # Core RAG logic: retrieval + generation
 ├── main.py                    # FastAPI app
-├── ui.py                      # Streamlit frontend
+├── frontend/                  # React + Vite frontend
+│   ├── src/
+│   │   ├── App.jsx            # Main application component
+│   │   ├── App.css            # Styles
+│   │   ├── main.jsx           # Entry point
+│   │   └── translations.js    # EN/TR translation strings
+│   ├── index.html
+│   ├── vite.config.js
+│   └── package.json
 ├── pipeline/                  # Async data ingestion pipeline
 │   └── run.py                 # Pipeline CLI entry point
 ├── parsed/                    # Parsed JSON legal documents (gitignored)
@@ -47,6 +55,13 @@ AvukatBey/
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+```
+
+Install frontend dependencies:
+
+```bash
+cd frontend
+npm install
 ```
 
 ---
@@ -73,14 +88,14 @@ python -m pipeline.run --count-only
 
 Pipeline options:
 
-| Flag | Default | Description |
-|---|---|---|
-| `--types` | all | Document types to ingest |
-| `--raw-dir` | `./raw_store` | Raw HTML storage |
-| `--parsed-dir` | `./parsed` | Parsed JSON output |
-| `--chunks-dir` | `./chunks` | Chunk JSON output |
-| `--state-dir` | `./pipeline_state` | Crawl progress state |
-| `--rps` | `0.2` | Requests per second to Bedesten API |
+| Flag           | Default            | Description                         |
+| -------------- | ------------------ | ----------------------------------- |
+| `--types`      | all                | Document types to ingest            |
+| `--raw-dir`    | `./raw_store`      | Raw HTML storage                    |
+| `--parsed-dir` | `./parsed`         | Parsed JSON output                  |
+| `--chunks-dir` | `./chunks`         | Chunk JSON output                   |
+| `--state-dir`  | `./pipeline_state` | Crawl progress state                |
+| `--rps`        | `0.2`              | Requests per second to Bedesten API |
 
 ### 2. Build the vector index
 
@@ -103,63 +118,98 @@ API will be available at `http://127.0.0.1:8000`. Interactive docs at `/docs`.
 ### 4. Start the UI (optional)
 
 ```bash
-streamlit run ui.py
+cd frontend
+npm run dev
 ```
 
-Requires the FastAPI server to be running first.
+Requires the FastAPI server to be running first. The dev server starts at `http://localhost:3001` by default.
+
+To build for production:
+
+```bash
+cd frontend
+npm run build
+```
 
 ---
 
-## API Endpoints
+## REST API
 
-### `POST /ask`
+The API is open and designed to be called by any external program — web apps, mobile apps, scripts, or other servers.
 
-Ask a legal question. Returns an LLM-generated answer grounded in retrieved articles.
+### Endpoints
 
-```json
-{ "question": "What does the constitution say about freedom of expression?", "top_k": 3 }
+#### `POST /ask` — Ask a legal question
+
+Returns an LLM-generated answer grounded in retrieved articles.
+
+```bash
+curl -X POST http://localhost:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "What does the constitution say about freedom of expression?", "top_k": 3}'
 ```
 
 Response:
+
 ```json
 {
   "question": "...",
   "answer": "...",
-  "cited_articles": ["Article 26 — Türkiye Cumhuriyeti Anayasası (CONSTITUTION)"],
+  "cited_articles": [
+    "Article 26 — Türkiye Cumhuriyeti Anayasası (CONSTITUTION)"
+  ],
   "retrieved_context": ["..."]
 }
 ```
 
-### `POST /search`
+#### `POST /search` — Semantic search (no LLM)
 
-Semantic search without LLM — returns raw matching articles.
+Returns raw matching articles without generating an answer.
 
-```json
-{ "query": "freedom of speech", "top_k": 5, "doc_type": "CONSTITUTION" }
+```bash
+curl -X POST http://localhost:8000/search \
+  -H "Content-Type: application/json" \
+  -d '{"query": "freedom of speech", "top_k": 5, "doc_type": "CONSTITUTION"}'
 ```
 
 `doc_type` filter options: `CONSTITUTION`, `LAW`, `REGULATION`, `PRESIDENTIAL_DECREES`
 
-### `GET /article/{number}`
+#### `GET /article/{number}` — Fetch a specific article
 
-Fetch a specific constitutional article by number. Use `0` for the preamble.
-
-```
-GET /article/26
+```bash
+curl http://localhost:8000/article/26
 ```
 
-### `GET /health`
+Use `0` for the preamble.
 
-Returns API status, model name, collection name, and document count.
+#### `GET /health` — Server status
+
+Returns model name, collection name, and document count.
+
+#### `GET /docs` — Interactive API documentation
+
+Browser-based UI to explore and test all endpoints.
+
+### Calling from Python
+
+```python
+import requests
+
+response = requests.post(
+    "http://your-server:8000/ask",
+    json={"question": "İfade özgürlüğü nedir?"}
+)
+print(response.json()["answer"])
+```
 
 ---
 
 ## RAG Settings (config.py)
 
-| Setting | Value | Description |
-|---|---|---|
-| `EMBEDDING_MODEL` | `paraphrase-multilingual-MiniLM-L12-v2` | Multilingual sentence embeddings |
-| `TOP_K_RESULTS` | `3` | Articles retrieved per query |
-| `MAX_TOKENS` | `512` | Max LLM output tokens |
-| `TEMPERATURE` | `0.1` | LLM temperature (low = factual) |
-| `GPT4ALL_MODEL` | `DeepSeek-R1-Distill-Qwen-14B-Q4_0.gguf` | ~4.66 GB, downloaded on first run |
+| Setting           | Value                                       | Description                      |
+| ----------------- | ------------------------------------------- | -------------------------------- |
+| `EMBEDDING_MODEL` | `paraphrase-multilingual-MiniLM-L12-v2`     | Multilingual sentence embeddings |
+| `TOP_K_RESULTS`   | `3`                                         | Articles retrieved per query     |
+| `MAX_TOKENS`      | `512`                                       | Max LLM output tokens            |
+| `TEMPERATURE`     | `0.1`                                       | LLM temperature (low = factual)  |
+| `GPT4ALL_MODEL`   | `Meta-Llama-3.1-8B-Instruct-128k-Q4_0.gguf` | ~4.3 GB, downloaded on first run |

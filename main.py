@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 import rag
@@ -55,11 +56,20 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="AvukatBey — Turkish Constitutional Law API",
     description=(
-        "A Retrieval-Augmented Generation API grounded in the Turkish Constitution. "
+        "A Retrieval-Augmented Generation API grounded in Turkish law. "
         "Supports questions in both Turkish and English."
     ),
     version="1.0.0",
     lifespan=lifespan,
+)
+
+# Allow any external origin to reach the API (browsers, mobile apps, etc.).
+# Tighten `allow_origins` to a specific domain list in production.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
 )
 
 
@@ -111,11 +121,11 @@ def health():
 @app.post("/ask")
 def ask_question(request: AskRequest):
     """
-    Ask a legal question grounded in the Turkish Constitution.
+    Ask a legal question grounded in Turkish law.
 
     The question can be in Turkish or English. The API auto-detects the
-    language, retrieves the most relevant constitutional articles, and
-    generates a grounded answer via GPT4All.
+    language, retrieves the most relevant legal articles, and generates a
+    grounded answer via GPT4All.
     """
     try:
         result = rag.ask(question=request.question, top_k=request.top_k)

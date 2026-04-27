@@ -208,6 +208,12 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 if "pending_question" not in st.session_state:
     st.session_state.pending_question = None
+if "search_results" not in st.session_state:
+    st.session_state.search_results = None
+if "search_query_last" not in st.session_state:
+    st.session_state.search_query_last = ""
+if "article_result" not in st.session_state:
+    st.session_state.article_result = None
 
 dark = st.session_state.dark_mode
 lang = st.session_state.lang
@@ -1200,51 +1206,56 @@ with tab_search:
 
                 resp = requests.post(f"{API_BASE}/search", json=payload, timeout=30)
                 resp.raise_for_status()
-                results = resp.json()
-
-                if not results:
-                    st.markdown(f"""
-                    <div class="empty-state">
-                        <div class="empty-icon">🔎</div>
-                        <div class="empty-title">{T["no_results_title"]}</div>
-                        <p>{T["no_results_sub"]}</p>
-                    </div>
-                    """, unsafe_allow_html=True)
-                else:
-                    n        = len(results)
-                    plural_s = "s" if (n != 1 and lang == "en") else ""
-                    st.markdown(
-                        f'<p style="font-size:13px;color:{TEXT3};margin-bottom:18px">'
-                        + T["results_label"].format(n=n, s=plural_s, query=query, TEXT=TEXT)
-                        + "</p>",
-                        unsafe_allow_html=True,
-                    )
-                    for i, art in enumerate(results, 1):
-                        number   = art.get("article_number", "?")
-                        art_type = art.get("article_type", "main")
-                        doc_type = art.get("doc_type", "")
-                        title    = art.get("title", "")
-                        text     = art.get("text", "")
-                        label    = T["preamble"] if art_type == "preamble" else T["article_label"].format(n=number)
-                        preview  = text[:500] + ("…" if len(text) > 500 else "")
-
-                        st.markdown(f"""
-                        <div class="rcard">
-                            <div class="rcard-top">
-                                <span class="rcard-num">{i}. {label}</span>
-                                {badge(doc_type)}
-                            </div>
-                            <div class="rcard-body">{preview}</div>
-                            {"<div class='rcard-foot'>📁 " + title + "</div>" if title else ""}
-                        </div>
-                        """, unsafe_allow_html=True)
+                st.session_state.search_results = resp.json()
+                st.session_state.search_query_last = query
 
             except requests.exceptions.ConnectionError:
                 st.error(T["err_conn2"])
+                st.session_state.search_results = None
             except Exception as exc:
                 st.error(T["err_generic"].format(exc=exc))
+                st.session_state.search_results = None
 
-    elif not search_clicked:
+    if st.session_state.search_results is not None:
+        results = st.session_state.search_results
+        last_query = st.session_state.search_query_last
+        if not results:
+            st.markdown(f"""
+            <div class="empty-state">
+                <div class="empty-icon">🔎</div>
+                <div class="empty-title">{T["no_results_title"]}</div>
+                <p>{T["no_results_sub"]}</p>
+            </div>
+            """, unsafe_allow_html=True)
+        else:
+            n        = len(results)
+            plural_s = "s" if (n != 1 and lang == "en") else ""
+            st.markdown(
+                f'<p style="font-size:13px;color:{TEXT3};margin-bottom:18px">'
+                + T["results_label"].format(n=n, s=plural_s, query=last_query, TEXT=TEXT)
+                + "</p>",
+                unsafe_allow_html=True,
+            )
+            for i, art in enumerate(results, 1):
+                number   = art.get("article_number", "?")
+                art_type = art.get("article_type", "main")
+                doc_type = art.get("doc_type", "")
+                title    = art.get("title", "")
+                text     = art.get("text", "")
+                label    = T["preamble"] if art_type == "preamble" else T["article_label"].format(n=number)
+                preview  = text[:500] + ("…" if len(text) > 500 else "")
+
+                st.markdown(f"""
+                <div class="rcard">
+                    <div class="rcard-top">
+                        <span class="rcard-num">{i}. {label}</span>
+                        {badge(doc_type)}
+                    </div>
+                    <div class="rcard-body">{preview}</div>
+                    {"<div class='rcard-foot'>📁 " + title + "</div>" if title else ""}
+                </div>
+                """, unsafe_allow_html=True)
+    else:
         st.markdown(f"""
         <div class="empty-state">
             <div class="empty-icon">🔍</div>
@@ -1285,38 +1296,46 @@ with tab_article:
             try:
                 resp = requests.get(f"{API_BASE}/article/{article_number}", timeout=10)
                 if resp.status_code == 404:
-                    st.markdown(f"""
-                    <div class="empty-state">
-                        <div class="empty-icon">📭</div>
-                        <div class="empty-title">{T["art_not_found_title"].format(n=article_number)}</div>
-                        <p>{T["art_not_found_sub"]}</p>
-                    </div>
-                    """, unsafe_allow_html=True)
+                    st.session_state.article_result = {"not_found": True, "number": article_number}
                 else:
                     resp.raise_for_status()
-                    data     = resp.json()
-                    art_type = data.get("article_type", "main")
-                    number   = data.get("article_number", article_number)
-                    title    = data.get("title", "")
-                    content  = data.get("content", "")
-                    label    = T["preamble"] if art_type == "preamble" else T["article_label"].format(n=number)
-
-                    st.markdown(f"""
-                    <div class="art-header">
-                        <div>
-                            <div class="art-num">{T["turkish_const"]} · {art_type.title()}</div>
-                            <div class="art-title">{label}</div>
-                            {"<div class='art-source'>📁 " + title + "</div>" if title else ""}
-                        </div>
-                        {badge("CONSTITUTION")}
-                    </div>
-                    <div class="art-body">{content}</div>
-                    """, unsafe_allow_html=True)
+                    st.session_state.article_result = resp.json()
 
             except requests.exceptions.ConnectionError:
                 st.error(T["err_conn2"])
+                st.session_state.article_result = None
             except Exception as exc:
                 st.error(T["err_generic"].format(exc=exc))
+                st.session_state.article_result = None
+
+    if st.session_state.article_result is not None:
+        data = st.session_state.article_result
+        if data.get("not_found"):
+            st.markdown(f"""
+            <div class="empty-state">
+                <div class="empty-icon">📭</div>
+                <div class="empty-title">{T["art_not_found_title"].format(n=data["number"])}</div>
+                <p>{T["art_not_found_sub"]}</p>
+            </div>
+            """, unsafe_allow_html=True)
+        else:
+            art_type = data.get("article_type", "main")
+            number   = data.get("article_number", article_number)
+            title    = data.get("title", "")
+            content  = data.get("content", "")
+            label    = T["preamble"] if art_type == "preamble" else T["article_label"].format(n=number)
+
+            st.markdown(f"""
+            <div class="art-header">
+                <div>
+                    <div class="art-num">{T["turkish_const"]} · {art_type.title()}</div>
+                    <div class="art-title">{label}</div>
+                    {"<div class='art-source'>📁 " + title + "</div>" if title else ""}
+                </div>
+                {badge("CONSTITUTION")}
+            </div>
+            <div class="art-body">{content}</div>
+            """, unsafe_allow_html=True)
     else:
         st.markdown(f"""
         <div class="empty-state">
