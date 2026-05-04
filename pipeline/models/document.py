@@ -20,15 +20,23 @@ class DocumentType(str, Enum):
     PRESIDENTIAL_DECREE = "PRESIDENTIAL_DECREE"
     REGULATION = "REGULATION"
     CONSTITUTION = "CONSTITUTION"
+    ANAYASA_MAHKEMESI = "ANAYASA_MAHKEMESI"
+    YARGITAY = "YARGITAY"
+    DANISTAY = "DANISTAY"
 
 
 class MevzuatTur(str, Enum):
+    # Bedesten API legislation types
     KANUN = "KANUN"
     CB_KARARNAME = "CB_KARARNAME"
     YONETMELIK = "YONETMELIK"
     CB_YONETMELIK = "CB_YONETMELIK"
     KKY = "KKY"
     UY = "UY"
+    # Court decision types — fetched from court portals, not Bedesten
+    ANAYASA_MAHKEMESI = "ANAYASA_MAHKEMESI"
+    YARGITAY = "YARGITAY"
+    DANISTAY = "DANISTAY"
 
 
 MEVZUAT_TUR_TO_DOC_TYPE: dict[MevzuatTur, DocumentType] = {
@@ -38,6 +46,9 @@ MEVZUAT_TUR_TO_DOC_TYPE: dict[MevzuatTur, DocumentType] = {
     MevzuatTur.CB_YONETMELIK: DocumentType.REGULATION,
     MevzuatTur.KKY: DocumentType.REGULATION,
     MevzuatTur.UY: DocumentType.REGULATION,
+    MevzuatTur.ANAYASA_MAHKEMESI: DocumentType.ANAYASA_MAHKEMESI,
+    MevzuatTur.YARGITAY: DocumentType.YARGITAY,
+    MevzuatTur.DANISTAY: DocumentType.DANISTAY,
 }
 
 CONSTITUTION_MEVZUAT_NO = "2709"

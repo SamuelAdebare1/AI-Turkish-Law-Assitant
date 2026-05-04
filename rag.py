@@ -10,9 +10,11 @@ from sentence_transformers import SentenceTransformer
 from config import (
     CHROMA_DB_PATH,
     COLLECTION_NAME,
+    CONTEXT_CHARS_PER_ARTICLE,
     EMBEDDING_MODEL,
     GPT4ALL_MODEL,
     MAX_TOKENS,
+    N_CTX,
     SYSTEM_PROMPT,
     TEMPERATURE,
     TOP_K_RESULTS,
@@ -29,6 +31,7 @@ def get_model() -> GPT4All:
         _model = GPT4All(
             GPT4ALL_MODEL,
             model_path=os.path.expanduser("~/Library/Application Support/nomic.ai/GPT4All"),
+            n_ctx=N_CTX,
         )
     return _model
 
@@ -71,7 +74,7 @@ def retrieve_articles(
     Args:
         question: The user's question (Turkish or English).
         top_k:    Number of results to return.
-        doc_type: Optional filter — e.g. "CONSTITUTION", "LAW", "REGULATION".
+        doc_type: Optional filter — e.g. "CONSTITUTION", "LAW", "REGULATION", "ANAYASA_MAHKEMESI", "YARGITAY", "DANISTAY".
     """
     embedder = get_embedder()
     collection = get_collection()
@@ -90,16 +93,24 @@ def retrieve_articles(
     results = collection.query(**query_kwargs)
 
     articles: list[dict] = []
+    seen: set[tuple] = set()
     documents = results.get("documents", [[]])[0]
     metadatas = results.get("metadatas", [[]])[0]
 
     for doc, meta in zip(documents, metadatas):
+        article_number = meta.get("article_number", "?")
+        doc_type = meta.get("doc_type", "")
+        # Deduplicate same article indexed under different title casing
+        dedup_key = (article_number, doc_type.upper())
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
         articles.append(
             {
                 "text": _clean(doc),
-                "article_number": meta.get("article_number", "?"),
+                "article_number": article_number,
                 "article_type": meta.get("article_type", "main"),
-                "doc_type": meta.get("doc_type", ""),
+                "doc_type": doc_type,
                 "title": meta.get("title", ""),
                 "source": meta.get("source", ""),
             }
@@ -108,7 +119,7 @@ def retrieve_articles(
     return articles
 
 
-def ask(question: str, top_k: int = TOP_K_RESULTS) -> dict:
+def ask(question: str, top_k: int = TOP_K_RESULTS, max_tokens: int = 64) -> dict:
     """
     Full RAG pipeline:
     1. Retrieve top-k relevant Turkish articles via multilingual embedding.
@@ -128,10 +139,15 @@ def ask(question: str, top_k: int = TOP_K_RESULTS) -> dict:
         doc_type = art["doc_type"]
         text = art["text"]
 
-        label = "Preamble" if article_type == "preamble" else f"Article {number}"
+        tr = any(c in question.lower() for c in "ğışçöü")
+        if article_type == "preamble":
+            label = "Önsöz" if tr else "Preamble"
+        else:
+            label = f"Madde {number}" if tr else f"Article {number}"
         source_label = f"{title} ({doc_type})" if title else doc_type
 
-        context_parts.append(f"[{label} — {source_label}]\n{text}")
+        snippet = text[:CONTEXT_CHARS_PER_ARTICLE] + ("…" if len(text) > CONTEXT_CHARS_PER_ARTICLE else "")
+        context_parts.append(f"[{label} — {source_label}]\n{snippet}")
         cited_articles.append(f"{label} — {source_label}")
         retrieved_context.append(text[:300])
 
@@ -149,7 +165,7 @@ def ask(question: str, top_k: int = TOP_K_RESULTS) -> dict:
     with model.chat_session(system_prompt=SYSTEM_PROMPT):
         answer: str = model.generate(
             grounded_prompt,
-            max_tokens=MAX_TOKENS,
+            max_tokens=max_tokens,
             temp=TEMPERATURE,
         )
 

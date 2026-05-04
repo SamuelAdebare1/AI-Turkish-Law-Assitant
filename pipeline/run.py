@@ -53,6 +53,14 @@ def parse_args() -> argparse.Namespace:
         default=None,
     )
     parser.add_argument(
+        "--mevzuat-no",
+        nargs="+",
+        dest="mevzuat_nos",
+        metavar="NO",
+        help="Fetch specific KANUN laws by mevzuat number (e.g. 4857 4721 6098).",
+        default=None,
+    )
+    parser.add_argument(
         "--raw-dir",
         default="./raw_store",
         help="Directory for raw HTML storage (default: ./raw_store)",
@@ -87,6 +95,30 @@ def parse_args() -> argparse.Namespace:
         "--count-only",
         action="store_true",
         help="Print document counts per type from the API and exit",
+    )
+    parser.add_argument(
+        "--courts",
+        nargs="+",
+        metavar="COURT",
+        help=(
+            "Crawl court decisions instead of legislation. "
+            "Valid values: YARGITAY DANISTAY ANAYASA_MAHKEMESI (default: all three)."
+        ),
+        default=None,
+    )
+    parser.add_argument(
+        "--court-start",
+        dest="court_start",
+        metavar="DD.MM.YYYY",
+        help="Start date for court decision crawl.",
+        default=None,
+    )
+    parser.add_argument(
+        "--court-end",
+        dest="court_end",
+        metavar="DD.MM.YYYY",
+        help="End date for court decision crawl.",
+        default=None,
     )
     return parser.parse_args()
 
@@ -154,7 +186,7 @@ async def main_run(args: argparse.Namespace) -> None:
         args.rps,
     )
 
-    results = await crawler.run(types=types)
+    results = await crawler.run(types=types, mevzuat_nos=args.mevzuat_nos)
 
     print("\n" + "=" * 60)
     print("PIPELINE COMPLETE")
@@ -187,6 +219,43 @@ def _resolve_types(types_filter: list[str] | None):
     return resolved
 
 
+async def court_run(args: argparse.Namespace) -> None:
+    from pipeline.ingestion.court_crawler import CourtCrawler, COURT_TYPES
+
+    courts = args.courts or list(COURT_TYPES)
+
+    crawler = CourtCrawler(
+        parsed_dir="./parsed/courts",
+        progress_dir=args.state_dir if hasattr(args, "state_dir") else "./pipeline_state",
+        requests_per_second=args.rps if hasattr(args, "rps") else 0.5,
+    )
+
+    logger.info(
+        "Starting court crawl — courts: %s | start: %s | end: %s",
+        courts, args.court_start, args.court_end,
+    )
+
+    results = await crawler.run(
+        courts=courts,
+        start_date=args.court_start,
+        end_date=args.court_end,
+    )
+
+    print("\n" + "=" * 60)
+    print("COURT CRAWL COMPLETE")
+    print("=" * 60)
+    for r in results:
+        print(
+            f"  {r.court:<30} "
+            f"fetched={r.total_fetched:>6} "
+            f"stored={r.total_stored:>6} "
+            f"skipped={r.total_skipped:>6} "
+            f"errors={r.total_errors:>4}"
+        )
+    print("\nNext step: python embed_and_store.py")
+    print()
+
+
 # ---------------------------------------------------------------------------
 # Entry
 # ---------------------------------------------------------------------------
@@ -198,5 +267,7 @@ if __name__ == "__main__":
         asyncio.run(count_only())
     elif args.dry_run:
         asyncio.run(dry_run(args.types))
+    elif args.courts is not None:
+        asyncio.run(court_run(args))
     else:
         asyncio.run(main_run(args))

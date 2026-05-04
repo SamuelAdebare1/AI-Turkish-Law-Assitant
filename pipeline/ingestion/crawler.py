@@ -27,9 +27,19 @@ from pipeline.models.document import MevzuatTur, RawDocument
 from pipeline.parsing.html_parser import HtmlParser
 from pipeline.storage.raw_store import RawStore
 
+# Specific laws to always include when running a targeted ingestion.
+# MevzuatNo → human-readable name (for logging only)
+PRIORITY_LAWS: dict[str, str] = {
+    "6098": "Türk Borçlar Kanunu",
+    "4721": "Türk Medeni Kanunu",
+    "4857": "İş Kanunu",
+}
+
 logger = logging.getLogger(__name__)
 
-# Level 1 types — expand this list as you add more sources
+# Level 1 types — all valid Bedesten API legislation types
+# Court decisions (Anayasa Mahkemesi, Yargıtay, Danıştay) are not served by
+# this API; they require separate scrapers against their own portals.
 LEVEL_1_TYPES: list[MevzuatTur] = [
     MevzuatTur.KANUN,
     MevzuatTur.CB_KARARNAME,
@@ -94,34 +104,58 @@ class Crawler:
     async def run(
         self,
         types: Optional[list[MevzuatTur]] = None,
+        mevzuat_nos: Optional[list[str]] = None,
     ) -> list[CrawlResult]:
-        """Run the full pipeline for the given legislation types (default: Level 1)."""
-        types = types or LEVEL_1_TYPES
-        results = []
+        """Run the full pipeline for the given legislation types (default: Level 1).
 
+        If mevzuat_nos is provided, only fetch those specific law numbers (KANUN type).
+        """
+        results = []
         async with BedestenClient(requests_per_second=self._rps) as client:
-            for tur in types:
-                logger.info("=" * 60)
-                logger.info("Starting crawl: %s", tur.value)
-                result = await self._crawl_type(client, tur)
-                results.append(result)
-                logger.info(
-                    "Finished %s — fetched=%d stored=%d skipped=%d errors=%d",
-                    tur.value,
-                    result.total_fetched,
-                    result.total_stored,
-                    result.total_skipped,
-                    result.total_errors,
-                )
+            if mevzuat_nos:
+                for no in mevzuat_nos:
+                    logger.info("=" * 60)
+                    label = PRIORITY_LAWS.get(no, no)
+                    logger.info("Fetching specific law: %s (%s)", no, label)
+                    result = await self._crawl_type(client, MevzuatTur.KANUN, mevzuat_no=no)
+                    result.mevzuat_tur = f"KANUN:{no}"
+                    results.append(result)
+                    logger.info(
+                        "Finished %s — fetched=%d stored=%d skipped=%d errors=%d",
+                        no,
+                        result.total_fetched,
+                        result.total_stored,
+                        result.total_skipped,
+                        result.total_errors,
+                    )
+            else:
+                for tur in (types or LEVEL_1_TYPES):
+                    logger.info("=" * 60)
+                    logger.info("Starting crawl: %s", tur.value)
+                    result = await self._crawl_type(client, tur)
+                    results.append(result)
+                    logger.info(
+                        "Finished %s — fetched=%d stored=%d skipped=%d errors=%d",
+                        tur.value,
+                        result.total_fetched,
+                        result.total_stored,
+                        result.total_skipped,
+                        result.total_errors,
+                    )
 
         return results
 
-    async def _crawl_type(self, client: BedestenClient, tur: MevzuatTur) -> CrawlResult:
-        progress = self._load_progress(tur.value)
+    async def _crawl_type(
+        self,
+        client: BedestenClient,
+        tur: MevzuatTur,
+        mevzuat_no: Optional[str] = None,
+    ) -> CrawlResult:
+        progress = self._load_progress(mevzuat_no or tur.value)
         result = CrawlResult(mevzuat_tur=tur.value)
         skip_until = progress.last_completed_mevzuat_id
 
-        async for hit in client.iter_all(tur.value):
+        async for hit in client.iter_all(tur.value, mevzuat_no=mevzuat_no):
             result.total_fetched += 1
 
             # Resume: skip documents already processed in a previous run

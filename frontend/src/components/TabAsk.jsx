@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 
 const API_BASE = 'http://127.0.0.1:8000'
 
-export default function TabAsk({ messages, setMessages, topK, T }) {
+export default function TabAsk({ messages, setMessages, topK, maxTokens, T }) {
   const [input, setInput]       = useState('')
   const [loading, setLoading]   = useState(false)
   const [error, setError]       = useState(null)
@@ -26,7 +26,7 @@ export default function TabAsk({ messages, setMessages, topK, T }) {
       const resp = await fetch(`${API_BASE}/ask`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, top_k: topK }),
+        body: JSON.stringify({ question, top_k: topK, max_tokens: maxTokens }),
         signal: controller.signal,
       })
       clearTimeout(timer)

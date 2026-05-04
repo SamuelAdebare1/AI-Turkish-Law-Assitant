@@ -1,5 +1,5 @@
-export default function Sidebar({ dark, setDark, lang, setLang, topK, setTopK, docTypeFilter, setDocTypeFilter, docCount, apiStatus, T }) {
-  const docTypeOpts = ['All sources', 'CONSTITUTION', 'LAW', 'REGULATION', 'PRESIDENTIAL_DECREES']
+export default function Sidebar({ dark, setDark, lang, setLang, topK, setTopK, maxTokens, setMaxTokens, docTypeFilter, setDocTypeFilter, docCount, apiStatus, T }) {
+  const docTypeOpts = ['All sources', 'CONSTITUTION', 'LAW', 'REGULATION', 'PRESIDENTIAL_DECREES', 'ANAYASA_MAHKEMESI', 'YARGITAY', 'DANISTAY']
   const selectedIdx = docTypeOpts.indexOf(docTypeFilter ?? 'All sources')
 
   return (
@@ -52,6 +52,14 @@ export default function Sidebar({ dark, setDark, lang, setLang, topK, setTopK, d
           />
           <span className="slider-val">{topK}</span>
         </div>
+        <p className="slider-label" style={{ marginTop: '10px' }}>{T.max_tokens}: <strong style={{ color: 'var(--sb-text)' }}>{maxTokens}</strong></p>
+        <div className="slider-row">
+          <input
+            type="range" min={32} max={512} step={32} value={maxTokens}
+            onChange={e => setMaxTokens(Number(e.target.value))}
+          />
+          <span className="slider-val">{maxTokens}</span>
+        </div>
       </div>
 
       {/* Source filter */}
@@ -81,7 +89,7 @@ export default function Sidebar({ dark, setDark, lang, setLang, topK, setTopK, d
           <div className="stat-label">{T.chunks}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-val">5</div>
+          <div className="stat-val">8</div>
           <div className="stat-label">{T.sources_stat}</div>
         </div>
       </div>

@@ -12,7 +12,7 @@ from config import (
     PARSED_DIR,
 )
 
-SUBFOLDERS = ["constitution", "laws", "regulations", "presidential_decrees"]
+SUBFOLDERS = ["constitution", "laws", "regulations", "presidential_decrees", "courts"]
 
 
 def _load_constitution(path: str) -> list[dict]:
@@ -112,6 +112,13 @@ def load_all_chunks(parsed_dir: str) -> list[dict]:
                 if subfolder == "constitution":
                     chunks = _load_constitution(filepath)
                 else:
+                    # Skip any file that is actually the constitution — it is
+                    # already loaded from parsed/constitution/ with canonical IDs.
+                    with open(filepath, "r", encoding="utf-8") as _f:
+                        _peek = json.load(_f)
+                    if _peek.get("document_type", "").upper() == "CONSTITUTION":
+                        print(f"  Skipping duplicate constitution file: {filename}")
+                        continue
                     chunks = _load_legal_doc(filepath, subfolder, seen_ids)
                 all_chunks.extend(chunks)
             except Exception as e:

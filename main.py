@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
+from functools import partial
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException
@@ -18,6 +20,7 @@ from config import COLLECTION_NAME, GPT4ALL_MODEL, TOP_K_RESULTS
 class AskRequest(BaseModel):
     question: str
     top_k: int = TOP_K_RESULTS
+    max_tokens: int = 64
 
 
 class SearchRequest(BaseModel):
@@ -119,7 +122,7 @@ def health():
 
 
 @app.post("/ask")
-def ask_question(request: AskRequest):
+async def ask_question(request: AskRequest):
     """
     Ask a legal question grounded in Turkish law.
 
@@ -128,7 +131,10 @@ def ask_question(request: AskRequest):
     grounded answer via GPT4All.
     """
     try:
-        result = rag.ask(question=request.question, top_k=request.top_k)
+        loop = asyncio.get_event_loop()
+        result = await loop.run_in_executor(
+            None, partial(rag.ask, question=request.question, top_k=request.top_k, max_tokens=request.max_tokens)
+        )
     except RuntimeError as exc:
         raise HTTPException(status_code=500, detail=str(exc))
     return result
@@ -179,7 +185,7 @@ def search_articles(request: SearchRequest):
 
     - **query**: The search query (Turkish or English).
     - **top_k**: Number of results to return (default: 5).
-    - **doc_type**: Optional filter — "CONSTITUTION", "LAW", "REGULATION", "PRESIDENTIAL_DECREES".
+    - **doc_type**: Optional filter — "CONSTITUTION", "LAW", "REGULATION", "PRESIDENTIAL_DECREE", "YARGITAY", "DANISTAY", "ANAYASA_MAHKEMESI".
     """
     try:
         results = rag.retrieve_articles(

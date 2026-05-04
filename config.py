@@ -15,6 +15,10 @@ GPT4ALL_MODEL = "Meta-Llama-3.1-8B-Instruct-128k-Q4_0.gguf"
 TOP_K_RESULTS = 3
 MAX_TOKENS = 512
 TEMPERATURE = 0.1
+# Context window for GPT4All (tokens). 4096 is safe on most machines.
+N_CTX = 4096
+# Max characters per article in the prompt (~750 tokens each for top_k=3 leaves room for answer)
+CONTEXT_CHARS_PER_ARTICLE = 800
 
 # Legal assistant system prompt
 SYSTEM_PROMPT = """You are a Turkish legal expert specializing in Turkish law.

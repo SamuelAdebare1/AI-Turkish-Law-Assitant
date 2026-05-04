@@ -1,6 +1,6 @@
 # AvukatBey — Turkish Legal RAG API
 
-A Retrieval-Augmented Generation (RAG) system for Turkish law. Ask questions in Turkish or English and get answers grounded in the Turkish Constitution, laws, regulations, and presidential decrees.
+A Retrieval-Augmented Generation (RAG) system for Turkish law. Ask questions in Turkish or English and get answers grounded in the Turkish Constitution, laws, regulations, presidential decrees, and court decisions from Yargıtay, Danıştay, and Anayasa Mahkemesi.
 
 ---
 
@@ -13,7 +13,30 @@ A Retrieval-Augmented Generation (RAG) system for Turkish law. Ask questions in 
 | LLM           | GPT4All — `Meta-Llama-3.1-8B-Instruct-128k-Q4_0.gguf`           |
 | API           | FastAPI                                                         |
 | UI            | React 18 + Vite                                                 |
-| Data pipeline | Async crawler → Bedesten API                                    |
+| Data pipeline | Async crawlers → Bedesten API + court portals                   |
+
+---
+
+## Data Sources
+
+### Legislation (Bedesten API — `bedesten.adalet.gov.tr`)
+
+| Type            | Description                  |
+| --------------- | ---------------------------- |
+| `KANUN`         | Laws                         |
+| `CB_KARARNAME`  | Presidential decrees         |
+| `YONETMELIK`    | Regulations                  |
+| `CB_YONETMELIK` | Presidential regulations     |
+| `KKY`           | Council of Ministers decrees |
+| `UY`            | Implementation regulations   |
+
+### Court Decisions (court portals)
+
+| Court               | Portal                                    |
+| ------------------- | ----------------------------------------- |
+| Yargıtay            | `karararama.yargitay.gov.tr`              |
+| Danıştay            | `karararama.danistay.gov.tr`              |
+| Anayasa Mahkemesi   | `normkararlarbilgibankasi.anayasa.gov.tr` |
 
 ---
 
@@ -35,12 +58,24 @@ AvukatBey/
 │   ├── vite.config.js
 │   └── package.json
 ├── pipeline/                  # Async data ingestion pipeline
-│   └── run.py                 # Pipeline CLI entry point
+│   ├── run.py                 # Pipeline CLI entry point
+│   ├── ingestion/
+│   │   ├── bedesten_client.py # Bedesten API client (legislation)
+│   │   ├── crawler.py         # Legislation crawler
+│   │   ├── yargitay_client.py # Yargıtay decision client
+│   │   ├── danistay_client.py # Danıştay decision client
+│   │   ├── anayasa_client.py  # Anayasa Mahkemesi decision client
+│   │   └── court_crawler.py   # Court decision crawler
+│   ├── parsing/               # HTML parsers and text normalizers
+│   ├── chunking/              # Legal-aware document chunker
+│   ├── storage/               # Raw document store
+│   └── models/                # Pydantic document models
 ├── parsed/                    # Parsed JSON legal documents (gitignored)
 │   ├── constitution/
 │   ├── laws/
 │   ├── regulations/
-│   └── presidential_decrees/
+│   ├── presidential_decrees/
+│   └── courts/                # Court decisions (Yargıtay, Danıştay, Anayasa)
 ├── raw_store/                 # Raw HTML from Bedesten API (gitignored)
 ├── chunks/                    # Chunked documents (gitignored)
 ├── constitution_db/           # ChromaDB vector store (gitignored)
@@ -68,16 +103,19 @@ npm install
 
 ## Usage
 
-### 1. Ingest legal data
+### 1. Ingest legislation
 
-Run the pipeline to fetch and parse documents from the Bedesten API:
+Fetch and parse documents from the Bedesten API:
 
 ```bash
-# Full ingestion (all document types)
+# Full ingestion (all legislation types)
 python -m pipeline.run
 
 # Specific types only
 python -m pipeline.run --types KANUN CB_KARARNAME
+
+# Fetch specific laws by mevzuat number
+python -m pipeline.run --mevzuat-no 4857 4721 6098
 
 # Dry run — fetch first page per type, no storage
 python -m pipeline.run --dry-run
@@ -86,28 +124,55 @@ python -m pipeline.run --dry-run
 python -m pipeline.run --count-only
 ```
 
-Pipeline options:
+Legislation pipeline options:
 
 | Flag           | Default            | Description                         |
 | -------------- | ------------------ | ----------------------------------- |
 | `--types`      | all                | Document types to ingest            |
+| `--mevzuat-no` | —                  | Fetch specific KANUN laws by number |
 | `--raw-dir`    | `./raw_store`      | Raw HTML storage                    |
 | `--parsed-dir` | `./parsed`         | Parsed JSON output                  |
 | `--chunks-dir` | `./chunks`         | Chunk JSON output                   |
 | `--state-dir`  | `./pipeline_state` | Crawl progress state                |
 | `--rps`        | `0.2`              | Requests per second to Bedesten API |
 
-### 2. Build the vector index
+### 2. Ingest court decisions
 
-Embed all parsed documents and store them in ChromaDB:
+Fetch decisions from Yargıtay, Danıştay, and/or Anayasa Mahkemesi:
+
+```bash
+# All three courts (no date filter — very large, use a date range first)
+python -m pipeline.run --courts
+
+# Specific courts only
+python -m pipeline.run --courts YARGITAY DANISTAY
+
+# With a date window (recommended for initial runs)
+python -m pipeline.run --courts YARGITAY DANISTAY ANAYASA_MAHKEMESI \
+    --court-start 01.01.2024 --court-end 31.12.2024
+```
+
+Court pipeline options:
+
+| Flag            | Default   | Description                                              |
+| --------------- | --------- | -------------------------------------------------------- |
+| `--courts`      | all three | `YARGITAY`, `DANISTAY`, `ANAYASA_MAHKEMESI`              |
+| `--court-start` | —         | Start date `DD.MM.YYYY` (no lower bound if omitted)      |
+| `--court-end`   | —         | End date `DD.MM.YYYY` (no upper bound if omitted)        |
+
+Court decisions are saved to `./parsed/courts/` and picked up automatically by `embed_and_store.py`.
+
+### 3. Build the vector index
+
+Embed all parsed documents (legislation + court decisions) and store in ChromaDB:
 
 ```bash
 python embed_and_store.py
 ```
 
-This reads from `./parsed/` and writes to `./constitution_db/`. Re-run whenever the parsed data changes.
+Reads from `./parsed/` (all subfolders including `courts/`) and writes to `./constitution_db/`. Re-run whenever parsed data changes.
 
-### 3. Start the API
+### 4. Start the API
 
 ```bash
 uvicorn main:app --reload
@@ -115,7 +180,7 @@ uvicorn main:app --reload
 
 API will be available at `http://127.0.0.1:8000`. Interactive docs at `/docs`.
 
-### 4. Start the UI (optional)
+### 5. Start the UI (optional)
 
 ```bash
 cd frontend
@@ -172,9 +237,19 @@ curl -X POST http://localhost:8000/search \
   -d '{"query": "freedom of speech", "top_k": 5, "doc_type": "CONSTITUTION"}'
 ```
 
-`doc_type` filter options: `CONSTITUTION`, `LAW`, `REGULATION`, `PRESIDENTIAL_DECREES`
+`doc_type` filter options:
 
-#### `GET /article/{number}` — Fetch a specific article
+| Value                | Source                        |
+| -------------------- | ----------------------------- |
+| `CONSTITUTION`       | Turkish Constitution          |
+| `LAW`                | KANUN                         |
+| `REGULATION`         | YONETMELIK / CB_YONETMELIK    |
+| `PRESIDENTIAL_DECREE`| CB_KARARNAME                  |
+| `YARGITAY`           | Yargıtay decisions            |
+| `DANISTAY`           | Danıştay decisions            |
+| `ANAYASA_MAHKEMESI`  | Anayasa Mahkemesi decisions   |
+
+#### `GET /article/{number}` — Fetch a specific constitution article
 
 ```bash
 curl http://localhost:8000/article/26

@@ -186,18 +186,22 @@ class BedestenClient:
         mevzuat_tur: str,
         page: int = 1,
         page_size: int = 20,
+        mevzuat_no: Optional[str] = None,
     ) -> SearchPage:
         """
         Fetch one page of documents for a given legislation type.
-        Empty phrase = list ALL documents of that type.
+        Pass mevzuat_no to target a specific law by its official number.
         """
-        body = _wrap_paging({
+        payload: dict = {
             "pageSize": page_size,
             "pageNumber": page,
             "mevzuatTurList": [mevzuat_tur],
             "sortFields": ["RESMI_GAZETE_TARIHI"],
             "sortDirection": "asc",
-        })
+        }
+        if mevzuat_no is not None:
+            payload["mevzuatNo"] = mevzuat_no
+        body = _wrap_paging(payload)
 
         try:
             resp = await self._post("/searchDocuments", body)
@@ -236,16 +240,19 @@ class BedestenClient:
         self,
         mevzuat_tur: str,
         page_size: int = 20,
+        mevzuat_no: Optional[str] = None,
     ) -> AsyncIterator[SearchHit]:
         """
         Async generator that walks ALL pages for a given type.
-        This is the primary bulk ingestion loop.
+        Pass mevzuat_no to restrict iteration to a single specific law.
         """
         page = 1
         seen = 0
 
         while True:
-            result = await self.search_page(mevzuat_tur, page=page, page_size=page_size)
+            result = await self.search_page(
+                mevzuat_tur, page=page, page_size=page_size, mevzuat_no=mevzuat_no
+            )
 
             if result.error:
                 logger.error("Search error on page %d for %s: %s", page, mevzuat_tur, result.error)
@@ -267,6 +274,24 @@ class BedestenClient:
                 break
 
             page += 1
+
+    async def get_madde_content(self, madde_id: str) -> DocumentContent:
+        """Fetch HTML content for a single article by its madde_id."""
+        body = _wrap({"documentType": "MADDE", "id": madde_id})
+
+        try:
+            resp = await self._post("/getDocumentContent", body)
+        except Exception as exc:
+            return DocumentContent(html="", mime_type="", error=str(exc))
+
+        if err := self._check_success(resp):
+            return DocumentContent(html="", mime_type="", error=err)
+
+        data = resp.get("data") or {}
+        raw = data.get("content", "")
+        html = _decode_b64(raw) if raw else ""
+        mime = data.get("mimeType", "text/html")
+        return DocumentContent(html=html, mime_type=mime)
 
     async def get_document_content(self, mevzuat_id: str) -> DocumentContent:
         """Fetch and decode full document HTML."""

@@ -8,11 +8,12 @@ import { TRANSLATIONS } from './translations.js'
 const API_BASE = 'http://127.0.0.1:8000'
 
 export default function App() {
-  const [dark, setDark]                   = useState(true)
+  const [dark, setDark]                   = useState(false)
   const [lang, setLang]                   = useState('en')
   const [activeTab, setActiveTab]         = useState('ask')
   const [messages, setMessages]           = useState([])
   const [topK, setTopK]                   = useState(3)
+  const [maxTokens, setMaxTokens]         = useState(64)
   const [docTypeFilter, setDocTypeFilter] = useState(null)
   const [docCount, setDocCount]           = useState(0)
   const [apiStatus, setApiStatus]         = useState('loading')
@@ -48,6 +49,7 @@ export default function App() {
         dark={dark} setDark={setDark}
         lang={lang} setLang={setLang}
         topK={topK} setTopK={setTopK}
+        maxTokens={maxTokens} setMaxTokens={setMaxTokens}
         docTypeFilter={docTypeFilter} setDocTypeFilter={setDocTypeFilter}
         docCount={docCount} apiStatus={apiStatus}
         T={T}
@@ -68,7 +70,7 @@ export default function App() {
 
         <div className="tab-content">
           {activeTab === 'ask' && (
-            <TabAsk messages={messages} setMessages={setMessages} topK={topK} T={T} lang={lang} />
+            <TabAsk messages={messages} setMessages={setMessages} topK={topK} maxTokens={maxTokens} T={T} lang={lang} />
           )}
           {activeTab === 'search' && (
             <TabSearch topK={topK} docTypeFilter={docTypeFilter} docCount={docCount} T={T} lang={lang} />
