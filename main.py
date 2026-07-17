@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from contextlib import asynccontextmanager
 from functools import partial
 from typing import Optional
@@ -10,7 +11,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 import rag
-from config import COLLECTION_NAME, GPT4ALL_MODEL, TOP_K_RESULTS
+from config import COLLECTION_NAME, GPT4ALL_MODEL, MAX_TOKENS, TOP_K_RESULTS
+
+# Origins allowed to call the API.  Override in production via the
+# CORS_ORIGINS environment variable (comma-separated list of URLs).
+_cors_origins_env = os.getenv("CORS_ORIGINS", "")
+CORS_ORIGINS: list[str] = (
+    [o.strip() for o in _cors_origins_env.split(",") if o.strip()]
+    if _cors_origins_env
+    else ["http://localhost:3001", "http://localhost:5173"]
+)
 
 
 # ---------------------------------------------------------------------------
@@ -20,7 +30,7 @@ from config import COLLECTION_NAME, GPT4ALL_MODEL, TOP_K_RESULTS
 class AskRequest(BaseModel):
     question: str
     top_k: int = TOP_K_RESULTS
-    max_tokens: int = 64
+    max_tokens: int = MAX_TOKENS
 
 
 class SearchRequest(BaseModel):
@@ -44,7 +54,7 @@ async def lifespan(app: FastAPI):
                 "WARNING: ChromaDB is empty. Run: python embed_and_store.py first"
             )
         else:
-            print(f"Ready. {count} constitutional articles loaded.")
+            print(f"Ready. {count} legal documents loaded.")
     except Exception:
         print(
             "WARNING: ChromaDB is empty. Run: python embed_and_store.py first"
@@ -57,7 +67,7 @@ async def lifespan(app: FastAPI):
 # ---------------------------------------------------------------------------
 
 app = FastAPI(
-    title="AvukatBey — Turkish Constitutional Law API",
+    title="AvukatBey — Turkish Legal RAG API",
     description=(
         "A Retrieval-Augmented Generation API grounded in Turkish law. "
         "Supports questions in both Turkish and English."
@@ -70,10 +80,16 @@ app = FastAPI(
 # Tighten `allow_origins` to a specific domain list in production.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+
+# Serializes all /ask requests so only one inference runs at a time.
+# run_in_executor() keeps the event loop unblocked but does not provide
+# parallel inference — the model is not thread-safe under concurrent load.
+# Queuing is the honest behaviour; a hidden race condition is worse.
+model_lock = asyncio.Lock()
 
 
 # ---------------------------------------------------------------------------
@@ -131,10 +147,17 @@ async def ask_question(request: AskRequest):
     grounded answer via GPT4All.
     """
     try:
-        loop = asyncio.get_event_loop()
-        result = await loop.run_in_executor(
-            None, partial(rag.ask, question=request.question, top_k=request.top_k, max_tokens=request.max_tokens)
-        )
+        async with model_lock:
+            loop = asyncio.get_event_loop()
+            result = await loop.run_in_executor(
+                None,
+                partial(
+                    rag.ask,
+                    question=request.question,
+                    top_k=request.top_k,
+                    max_tokens=request.max_tokens,
+                ),
+            )
     except RuntimeError as exc:
         raise HTTPException(status_code=500, detail=str(exc))
     return result

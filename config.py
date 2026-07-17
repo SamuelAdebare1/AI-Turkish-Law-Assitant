@@ -3,7 +3,7 @@ PARSED_DIR = "./parsed"
 
 # ChromaDB
 CHROMA_DB_PATH = "./constitution_db"
-COLLECTION_NAME = "turkish_constitution"
+COLLECTION_NAME = "legal_documents"
 
 # Embedding model — multilingual, handles Turkish and English
 EMBEDDING_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"

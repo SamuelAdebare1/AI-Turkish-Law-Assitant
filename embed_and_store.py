@@ -130,21 +130,25 @@ def load_all_chunks(parsed_dir: str) -> list[dict]:
     return all_chunks
 
 
-def embed_and_store(chunks: list[dict]) -> None:
+def embed_and_store(chunks: list[dict], full_reset: bool = False) -> None:
     print(f"Loading embedding model: {EMBEDDING_MODEL} ...")
     embedder = SentenceTransformer(EMBEDDING_MODEL)
 
     print(f"Connecting to ChromaDB at: {CHROMA_DB_PATH}")
     client = chromadb.PersistentClient(path=CHROMA_DB_PATH)
 
-    try:
-        client.delete_collection(name=COLLECTION_NAME)
-        print(f"Deleted existing collection '{COLLECTION_NAME}'.")
-    except Exception:
-        pass
-
-    collection = client.create_collection(name=COLLECTION_NAME)
-    print(f"Created collection '{COLLECTION_NAME}'.")
+    if full_reset:
+        try:
+            client.delete_collection(name=COLLECTION_NAME)
+            print(f"Full reset: deleted existing collection '{COLLECTION_NAME}'.")
+        except Exception:
+            pass
+        collection = client.create_collection(name=COLLECTION_NAME)
+        print(f"Created collection '{COLLECTION_NAME}'.")
+    else:
+        collection = client.get_or_create_collection(name=COLLECTION_NAME)
+        existing_count = collection.count()
+        print(f"Using existing collection '{COLLECTION_NAME}' ({existing_count} docs). Upserting...")
 
     batch_size = 50
     total_batches = math.ceil(len(chunks) / batch_size)
@@ -157,7 +161,8 @@ def embed_and_store(chunks: list[dict]) -> None:
         texts = [c["content"] for c in batch]
         embeddings = embedder.encode(texts, show_progress_bar=False)
 
-        collection.add(
+        # upsert adds new documents and updates existing ones without data loss
+        collection.upsert(
             ids=[c["id"] for c in batch],
             embeddings=[e.tolist() for e in embeddings],
             documents=texts,
@@ -173,15 +178,24 @@ def embed_and_store(chunks: list[dict]) -> None:
             ],
         )
 
-        print(f"  Stored batch {batch_idx + 1}/{total_batches}...")
+        print(f"  Upserted batch {batch_idx + 1}/{total_batches}...")
 
     print(f"\nDone. {collection.count()} chunks stored in ChromaDB.")
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--full-reset",
+        action="store_true",
+        help="Delete and recreate the collection before indexing (destructive).",
+    )
+    args = parser.parse_args()
+
     print("Loading chunks from parsed/ ...")
     chunks = load_all_chunks(PARSED_DIR)
     print(f"Total chunks to embed: {len(chunks)}")
     print("Embedding and storing in ChromaDB...")
-    embed_and_store(chunks)
+    embed_and_store(chunks, full_reset=args.full_reset)
     print("Done. You can now run: uvicorn main:app --reload")

@@ -5,6 +5,7 @@ from typing import Optional
 
 import chromadb
 from gpt4all import GPT4All
+from langdetect import detect, LangDetectException
 from sentence_transformers import SentenceTransformer
 
 from config import (
@@ -119,7 +120,7 @@ def retrieve_articles(
     return articles
 
 
-def ask(question: str, top_k: int = TOP_K_RESULTS, max_tokens: int = 64) -> dict:
+def ask(question: str, top_k: int = TOP_K_RESULTS, max_tokens: int = MAX_TOKENS) -> dict:
     """
     Full RAG pipeline:
     1. Retrieve top-k relevant Turkish articles via multilingual embedding.
@@ -139,7 +140,10 @@ def ask(question: str, top_k: int = TOP_K_RESULTS, max_tokens: int = 64) -> dict
         doc_type = art["doc_type"]
         text = art["text"]
 
-        tr = any(c in question.lower() for c in "ğışçöü")
+        try:
+            tr = detect(question) == "tr"
+        except LangDetectException:
+            tr = any(c in question.lower() for c in "ğışçöü")
         if article_type == "preamble":
             label = "Önsöz" if tr else "Preamble"
         else:
